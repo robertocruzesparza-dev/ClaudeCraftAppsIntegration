@@ -34,9 +34,10 @@ jobs:
       - name: Build skill zips and the toolkit zip
         run: |
           node bin/craftkit.mjs pack-skills dist/skills
-          git archive --format=zip --prefix=craftkit/ -o dist/craftkit.zip HEAD
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          git archive --format=zip --prefix=craftkit/ -o "dist/craftkit-toolkit-$TAG.zip" HEAD
           (cd dist/skills && sha256sum *.zip) > dist/SHA256SUMS.txt
-          (cd dist && sha256sum craftkit.zip) >> dist/SHA256SUMS.txt
+          (cd dist && sha256sum craftkit-toolkit-*.zip) >> dist/SHA256SUMS.txt
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,8 +45,8 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           NOTES="$(awk -v v="${TAG#v}" '$0 ~ "^## "v {f=1; next} /^## / && f {exit} f' CHANGELOG.md)"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/skills/*.zip dist/craftkit.zip dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" dist/skills/*.zip dist/craftkit-toolkit-*.zip dist/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" dist/skills/*.zip dist/craftkit.zip dist/SHA256SUMS.txt \
+            gh release create "$TAG" dist/skills/*.zip dist/craftkit-toolkit-*.zip dist/SHA256SUMS.txt \
               --title "CraftKit $TAG" --notes "${NOTES:-See CHANGELOG.md}"
           fi
