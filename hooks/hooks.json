@@ -1,0 +1,20 @@
+{
+  "description": "CraftKit: announce installed Craft apps at session start; ask before overwrites, email sends and paths outside the granted folders.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs\"", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*craftkit.*__craft_(call|cli)|mcp__(.*_)?(anicraft|cadcraft|deckcraft|designcraft|effectcraft|figcraft|filmcraft|gridcraft|lightcraft|pdfcraft|photocraft|soundcraft|vectorcraft|wordcraft|craft-anything|mailcraft|materialcraft|solidcraft|texturecraft)__.*",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

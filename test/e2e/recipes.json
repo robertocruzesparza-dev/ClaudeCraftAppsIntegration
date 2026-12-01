@@ -1,0 +1,141 @@
+{
+  "_comment": "One tested recipe per app. ${OUT} is the test's project folder (absolute, forward slashes). A step with image:true must return an image; file: checks that the path exists afterwards.",
+  "deckcraft": [
+    {"call": "new_presentation", "arguments": {"theme": "Nocturne"}},
+    {"call": "add_slide", "arguments": {"layout": "titleAndContent", "title": "Why", "body": "One gateway\nNineteen apps"}},
+    {"call": "insert_chart", "arguments": {"type": "column", "title": "Tools", "categories": ["Direct", "Gateway"], "series": [{"name": "Tools", "values": [400, 9]}], "x": 500, "y": 150, "w": 400, "h": 300}},
+    {"call": "render_slide", "arguments": {"slide": 1, "scale": 0.4}, "image": true},
+    {"call": "save_presentation", "arguments": {"path": "${OUT}/deck.pptx"}, "file": "deck.pptx"},
+    {"call": "export", "arguments": {"path": "${OUT}/deck.pdf"}, "file": "deck.pdf"}
+  ],
+  "vectorcraft": [
+    {"call": "command_run", "arguments": {"id": "file.new", "params": {"width": 512, "height": 512}}},
+    {"call": "draw_shape", "arguments": {"shape": "ellipse", "x": 56, "y": 56, "width": 400, "height": 400, "fill": "#1F3A93", "stroke": "none"}},
+    {"call": "draw_shape", "arguments": {"shape": "star", "cx": 256, "cy": 230, "radius1": 120, "radius2": 55, "points": 5, "fill": "#F5C518"}},
+    {"call": "add_text", "arguments": {"text": "CRAFT", "x": 256, "y": 420, "size": 64, "color": "#FFFFFF", "justify": "center"}},
+    {"call": "render_preview", "arguments": {"max_side": 256}, "image": true},
+    {"call": "export", "arguments": {"path": "${OUT}/badge.svg", "outlineText": true}, "file": "badge.svg"},
+    {"call": "save_file", "arguments": {"path": "${OUT}/badge.vectorcraft"}, "file": "badge.vectorcraft"}
+  ],
+  "photocraft": [
+    {"call": "doc_new", "arguments": {"width": 600, "height": 315, "name": "banner"}},
+    {"call": "command_run", "arguments": {"id": "layer.newFillLayer.gradient", "params": {"from": "#0F2027", "to": "#2C5364", "angle": 135, "style": "linear"}}},
+    {"call": "command_run", "arguments": {"id": "type.create", "params": {"x": 40, "y": 170, "text": "CraftKit", "size": 60, "color": "#FFFFFF"}}},
+    {"call": "render_preview", "arguments": {"max_side": 300}, "image": true},
+    {"call": "doc_save", "arguments": {"path": "${OUT}/banner.psd"}, "file": "banner.psd"},
+    {"call": "doc_export", "arguments": {"path": "${OUT}/banner.png"}, "file": "banner.png"}
+  ],
+  "wordcraft": [
+    {"call": "new_document", "arguments": {}},
+    {"call": "type_text", "arguments": {"text": "CraftKit Report"}},
+    {"call": "execute", "arguments": {"command": "para.style", "params": {"style": "Heading 1"}}},
+    {"call": "execute", "arguments": {"command": "text.newParagraph", "params": {}}},
+    {"call": "execute", "arguments": {"command": "para.style", "params": {"style": "Normal"}}},
+    {"call": "type_text", "arguments": {"text": "One.\nTwo.", "paragraphs": true}},
+    {"call": "insert_table", "arguments": {"header": true, "values": [["App", "Kind"], ["PhotoCraft", "Raster"]]}},
+    {"call": "render_page", "arguments": {"page": 1, "scale": 0.5}, "image": true},
+    {"call": "save_document", "arguments": {"path": "${OUT}/report.docx"}, "file": "report.docx"},
+    {"call": "execute", "arguments": {"command": "file.exportPdf", "params": {"path": "${OUT}/report.pdf"}}, "file": "report.pdf"}
+  ],
+  "gridcraft": [
+    {"call": "new_workbook", "arguments": {}},
+    {"call": "write_range", "arguments": {"range": "A1:B4", "values": [["Month", "Revenue"], ["Jan", 1200], ["Feb", 1500], ["Total", "=SUM(B2:B3)"]]}},
+    {"call": "read_range", "arguments": {"range": "B4"}, "expect": "2700"},
+    {"call": "insert_chart", "arguments": {"range": "A1:B3", "type": "column", "title": "Revenue", "at": "D2"}},
+    {"call": "save_workbook", "arguments": {"path": "${OUT}/q1.xlsx"}, "file": "q1.xlsx"}
+  ],
+  "designcraft": [
+    {"call": "new_document", "arguments": {"preset": "Letter", "pages": 1}},
+    {"call": "execute", "arguments": {"command": "swatch.create", "params": {"name": "Brand", "color": "#1F3A93"}}},
+    {"call": "execute", "arguments": {"command": "frame.create", "params": {"rect": [54, 200, 558, 500], "shape": "rectangle", "content": "graphic"}}},
+    {"call": "execute", "arguments": {"command": "object.fill", "params": {"swatch": "Brand"}}},
+    {"call": "execute", "arguments": {"command": "frame.create", "params": {"rect": [54, 54, 558, 180], "content": "text", "text": "Quarterly", "caret": true}}},
+    {"call": "execute", "arguments": {"command": "edit.selectAll", "params": {}}},
+    {"call": "execute", "arguments": {"command": "type.char", "params": {"attrs": {"size": 48, "fill": "Brand"}}}},
+    {"call": "render_page", "arguments": {"page": 0, "scale": 0.4}, "image": true},
+    {"call": "execute", "arguments": {"command": "file.exportPdf", "params": {"path": "${OUT}/quarterly.pdf"}}, "file": "quarterly.pdf"}
+  ],
+  "figcraft": [
+    {"call": "create_node", "arguments": {"type": "frame", "name": "Card", "x": 0, "y": 0, "width": 360, "height": 200, "props": {"fill": "#FFFFFF", "cornerRadius": 16, "layout": "vertical", "padding": 24, "gap": 12}, "children": [{"type": "text", "text": "CraftKit", "props": {"fontSize": 28, "fill": "#111827"}}]}},
+    {"call": "screenshot", "arguments": {"scale": 1}, "image": true},
+    {"call": "export", "arguments": {"format": "png", "path": "${OUT}/card.png", "scale": 2}, "file": "card.png"}
+  ],
+  "anicraft": [
+    {"call": "anicraft_run", "arguments": {"command": "file.new", "params": {"width": 240, "height": 135, "fps": 12}}},
+    {"call": "anicraft_run", "arguments": {"command": "draw.ellipse", "params": {"x": 10, "y": 50, "w": 35, "h": 35, "fill": "#E74C3C"}}},
+    {"call": "anicraft_run", "arguments": {"command": "modify.convert_to_symbol", "params": {"name": "Ball"}}},
+    {"call": "anicraft_run", "arguments": {"command": "timeline.insert_keyframe", "params": {"frame": 11}}},
+    {"call": "anicraft_run", "arguments": {"command": "element.set_transform", "params": {"x": 190, "y": 50}}},
+    {"call": "anicraft_run", "arguments": {"command": "timeline.create_tween", "params": {"frame": 0, "easing": "QuadInOut"}}},
+    {"call": "anicraft_run_script", "arguments": {"steps": [{"command": "timeline.goto", "params": {"frame": 6}}]}},
+    {"call": "anicraft_render", "arguments": {"frame": 6, "scale": 1}, "image": true},
+    {"call": "anicraft_run", "arguments": {"command": "file.export_gif", "params": {"path": "${OUT}/ball.gif"}}, "file": "ball.gif"}
+  ],
+  "effectcraft": [
+    {"call": "command_run", "arguments": {"id": "comp.new", "params": {"name": "Title", "width": 320, "height": 180, "frameRate": 24, "duration": 1, "background": "#101820"}}},
+    {"call": "command_run", "arguments": {"id": "layer.newText", "params": {"text": "Craft", "position": [160, 90], "size": 48, "fill": "#F5C518"}}},
+    {"call": "add_keyframe", "arguments": {"layer": "Craft", "path": "transform/opacity", "keys": [{"time": 0, "value": 0}, {"time": 0.5, "value": 100}]}},
+    {"call": "render_preview", "arguments": {"times": [0.1, 0.8], "max_side": 240}, "image": true},
+    {"call": "save_project", "arguments": {"path": "${OUT}/title.ecproj"}, "file": "title.ecproj"},
+    {"cli": ["render", "--project", "${OUT}/title.ecproj", "--comp", "Title", "--out", "${OUT}/title.mp4", "--format", "h264"], "file": "title.mp4"}
+  ],
+  "filmcraft": [
+    {"call": "command_run", "arguments": {"id": "file.newSequence", "params": {"name": "Promo", "width": 640, "height": 360, "fps": 24}}},
+    {"call": "command_run", "arguments": {"id": "file.newColorMatte", "params": {"color": "#1F3A93", "seconds": 1}}, "capture": {"item": "item"}},
+    {"call": "command_run", "arguments": {"id": "timeline.place", "params": {"item": "${item}", "track": "V1", "seconds": 0}}},
+    {"call": "render_preview", "arguments": {"seconds": 0.5, "max_side": 240}, "image": true},
+    {"call": "command_run", "arguments": {"id": "file.exportMedia", "params": {"path": "${OUT}/promo.mp4", "format": "h264", "wait": true}}, "file": "promo.mp4"}
+  ],
+  "soundcraft": [
+    {"call": "new_session", "arguments": {"template": "demo"}},
+    {"call": "inspect_session", "arguments": {}},
+    {"call": "bounce_mix", "arguments": {"path": "${OUT}/mix.wav", "format": "wav", "normalize": true, "end": {"seconds": 2}}, "file": "mix.wav"}
+  ],
+  "cadcraft": [
+    {"call": "new_drawing", "arguments": {"metric": true}},
+    {"call": "command_line", "arguments": {"text": "rectang 0,0 4000,3000"}},
+    {"call": "command_line", "arguments": {"text": "circle 3200,2200 300"}},
+    {"call": "command_line", "arguments": {"text": "zoom e"}},
+    {"call": "render", "arguments": {"width": 300, "height": 225, "fit": true}, "image": true},
+    {"call": "save", "arguments": {"path": "${OUT}/plan.dxf"}, "file": "plan.dxf"}
+  ],
+  "pdfcraft": [
+    {"cli": ["info", "${FIXTURE_PDF}"]},
+    {"call": "doc_open", "arguments": {"path": "${FIXTURE_PDF}"}, "capture": {"doc": "doc"}},
+    {"call": "text_extract", "arguments": {"doc": "${doc}"}, "expect": "CraftKit"},
+    {"call": "page_render", "arguments": {"doc": "${doc}", "page": 1, "dpi": 36}, "image": true}
+  ],
+  "lightcraft": [
+    {"call": "import", "arguments": {"paths": ["${FIXTURE_PNG}"]}},
+    {"call": "set_develop", "arguments": {"values": {"light.exposure": 0.5}}},
+    {"call": "render_preview", "arguments": {"max_side": 240}, "image": true},
+    {"call": "export", "arguments": {"path": "${OUT}/developed.jpg", "longEdge": 400}, "file": "developed.jpg"}
+  ],
+  "solidcraft": [
+    {"call": "batch", "arguments": {"verbose": false, "commands": [{"id": "solid.box", "params": {"length": "60", "width": "40", "height": "10", "name": "Plate"}}, {"id": "solid.fillet", "params": {"edges": [[0, 0, 5], [60, 0, 5], [60, 40, 5], [0, 40, 5]], "radius": "6"}}]}},
+    {"call": "measure", "arguments": {"summary": true}},
+    {"call": "call_command", "arguments": {"id": "file.save", "params": {"path": "${OUT}/plate.sc"}}, "file": "plate.sc"},
+    {"call": "call_command", "arguments": {"id": "file.export", "params": {"path": "${OUT}/plate.stl", "format": "stl"}}, "file": "plate.stl"},
+    {"cli": ["snapshot", "--in", "${OUT}/plate.sc", "--out", "${OUT}/plate.png", "--width", "320", "--height", "240"], "file": "plate.png"}
+  ],
+  "materialcraft": [
+    {"call": "graph_new", "arguments": {"template": "pbr", "size": 256}},
+    {"call": "view_render", "arguments": {"scene": "sphere", "width": 192, "height": 192}, "image": true},
+    {"call": "outputs_export", "arguments": {"dir": "material", "format": "png", "size": 128}, "file": "material"}
+  ],
+  "texturecraft": [
+    {"call": "project_new", "arguments": {"mesh": "rounded_cube", "resolution": 256}},
+    {"call": "command_run", "arguments": {"id": "layer.add.fill", "params": {"name": "Paint", "color": "#B04A2F", "roughness": 0.4}}},
+    {"call": "viewport_render", "arguments": {"width": 192, "height": 192, "yaw": 35, "pitch": 20}, "image": true},
+    {"call": "textures_export", "arguments": {"dir": "textures", "format": "png", "size": 256}, "file": "textures"}
+  ],
+  "mailcraft": [
+    {"call": "inspect_mailbox", "arguments": {}},
+    {"call": "list_messages", "arguments": {"folder": "Inbox", "limit": 2}},
+    {"call": "send_message", "arguments": {"to": "nobody@example.com", "subject": "x", "body": "x"}, "expectError": "needs the owner"}
+  ],
+  "craft-anything": [
+    {"call": "core_session_show", "arguments": {}},
+    {"call": "list_toolsets", "arguments": {}}
+  ]
+}

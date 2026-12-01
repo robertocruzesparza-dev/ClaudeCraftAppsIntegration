@@ -1,0 +1,44 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [18, 20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Unit and gateway tests (no Craft apps on the runner, so app checks skip)
+        run: npm test
+      - name: CLI smoke test
+        run: |
+          node bin/craftkit.mjs --version
+          node bin/craftkit.mjs apps
+          node bin/craftkit.mjs roots
+          node bin/craftkit.mjs setup --print
+      - name: Installer syntax (bash)
+        if: runner.os != 'Windows'
+        run: bash -n install.sh
+      - name: Installer syntax (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errs = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errs) | Out-Null
+          if ($errs) { $errs | ForEach-Object { Write-Error $_.Message }; exit 1 }
+      - name: Skill zips build
+        run: node bin/craftkit.mjs pack-skills dist/skills

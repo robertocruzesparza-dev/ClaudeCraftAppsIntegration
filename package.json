@@ -1,0 +1,57 @@
+{
+  "name": "craftkit",
+  "version": "0.2.0",
+  "description": "Connect Claude (or any MCP client) to the 19 open-source Craft creative apps: one lazy MCP gateway, a skill per app, cross-app pipelines and safety hooks.",
+  "type": "module",
+  "bin": {
+    "craftkit": "bin/craftkit.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/unit.test.mjs test/gateway.test.mjs",
+    "test:e2e": "node --test test/e2e/e2e.test.mjs",
+    "test:all": "node --test test/unit.test.mjs test/gateway.test.mjs test/e2e/e2e.test.mjs",
+    "doctor": "node bin/craftkit.mjs doctor --deep",
+    "sync": "node bin/craftkit.mjs sync",
+    "pack-skills": "node bin/craftkit.mjs pack-skills"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    ".claude-plugin",
+    ".mcp.json",
+    "bin",
+    "lib",
+    "hooks",
+    "commands",
+    "skills",
+    "catalog",
+    "docs",
+    "evals",
+    "scripts",
+    "install.ps1",
+    "install.sh",
+    "README.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "THIRD-PARTY-NOTICES.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcp",
+    "claude",
+    "claude-code",
+    "plugin",
+    "artcraft",
+    "photocraft",
+    "vectorcraft",
+    "deckcraft",
+    "creative",
+    "design"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration"
+  }
+}

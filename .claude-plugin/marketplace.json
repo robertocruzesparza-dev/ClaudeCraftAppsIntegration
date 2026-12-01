@@ -1,0 +1,18 @@
+{
+  "name": "craftkit",
+  "owner": { "name": "robertocruzesparza-dev" },
+  "metadata": {
+    "description": "CraftKit: Claude tools, skills and hooks for the Craft creative apps.",
+    "version": "0.2.0"
+  },
+  "plugins": [
+    {
+      "name": "craftkit",
+      "source": "./",
+      "description": "One lazy MCP gateway to all 19 Craft apps, a skill per app with tested recipes, cross-app pipelines, and hooks that ask before overwrites, email sends and out-of-sandbox paths.",
+      "version": "0.2.0",
+      "category": "productivity",
+      "keywords": ["artcraft", "mcp", "creative", "design"]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "craftkit",
+  "version": "0.2.0",
+  "description": "Connect Claude to the 19 open-source Craft creative apps (PhotoCraft, VectorCraft, DeckCraft, WordCraft, GridCraft, DesignCraft, FigCraft, AniCraft, EffectCraft, FilmCraft, SoundCraft, LightCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft, MailCraft, Craft Anything): one lazy MCP gateway, a skill per app, cross-app pipelines and safety hooks.",
+  "author": { "name": "robertocruzesparza-dev" },
+  "homepage": "https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration",
+  "repository": "https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration",
+  "license": "MIT",
+  "keywords": ["artcraft", "craft apps", "mcp", "design", "image editing", "vector", "video", "audio", "slides", "documents", "spreadsheets", "cad", "3d", "animation"]
+}
