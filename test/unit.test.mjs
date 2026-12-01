@@ -169,6 +169,13 @@ test("sync scrubs this computer's folders from generated text", () => {
   assert.equal(scrub(`file ${join(proj, "a.png")}`), `file <granted folder>${join("x", "a.png").slice(1)}`);
   assert.ok(!scrub(escaped).includes(parse(home).base), "JSON-escaped home path");
   assert.ok(!scrub(home.split("\\").join("/") + "/AppData/x").includes(parse(home).base), "forward-slash home path");
+  // POSIX and Windows paths, whatever OS runs the test.
+  const posix = makeScrubber({ read: ["/home/runner/work/proj"], write: [] });
+  assert.equal(posix("roots: /home/runner/work/proj"), "roots: <granted folder>");
+  assert.equal(posix('"/home/runner/work/proj/a.png"'), '"<granted folder>/a.png"');
+  const win = makeScrubber({ read: ["C:\\work\\proj"], write: [] });
+  assert.equal(win("at C:\\work\\proj\\x"), "at <granted folder>\\x");
+  assert.equal(win("roots: \\\\?\\C:\\work\\proj"), "roots: <granted folder>");
 });
 
 test("JSON files with a byte-order mark still parse", () => {
