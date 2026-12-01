@@ -14,6 +14,7 @@ import { pathLikeArgs, TOOLS } from "../lib/gateway.mjs";
 import { decide, classify } from "../lib/guard.mjs";
 import { SYNC, schemaSummary, makeScrubber } from "../lib/sync.mjs";
 import { zipDir } from "../lib/setup.mjs";
+import { readJsonFile } from "../lib/config.mjs";
 import { LineReader } from "../lib/jsonrpc.mjs";
 import { headlessCommand, bridgeCommand } from "../lib/launch.mjs";
 
@@ -168,6 +169,13 @@ test("sync scrubs this computer's folders from generated text", () => {
   assert.equal(scrub(`file ${join(proj, "a.png")}`), `file <granted folder>${join("x", "a.png").slice(1)}`);
   assert.ok(!scrub(escaped).includes(parse(home).base), "JSON-escaped home path");
   assert.ok(!scrub(home.split("\\").join("/") + "/AppData/x").includes(parse(home).base), "forward-slash home path");
+});
+
+test("JSON files with a byte-order mark still parse", () => {
+  const d = mkdtempSync(join(tmpdir(), "ckbom-"));
+  const p = join(d, "claude_desktop_config.json");
+  writeFileSync(p, "﻿" + JSON.stringify({ mcpServers: { existing: { command: "x" } } }));
+  assert.deepEqual(readJsonFile(p).mcpServers.existing, { command: "x" });
 });
 
 test("zip writer makes a readable archive", () => {
