@@ -35,7 +35,7 @@ Excel-style spreadsheets. Reads and writes XLSX, CSV, TSV and JSON; exports HTML
 
 - A1 notation: `"B2"`, `"A1:D10"`, `"Sheet2!A1:B3"`.
 - Several workbooks can be open; tools take `doc` to pick one.
-- GridCraft has no sandbox flags. Use absolute paths in the primary folder; CraftKit's guard hook asks before other paths.
+- GridCraft has no sandbox flags. Use absolute paths in the primary folder; in Claude Code, CraftKit's guard hook asks before other paths (Chat and Cowork run no hooks).
 
 ## Recipe: small model with a chart (tested)
 
