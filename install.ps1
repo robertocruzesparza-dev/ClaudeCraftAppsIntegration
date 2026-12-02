@@ -42,8 +42,18 @@ param(
     function Fail($msg) { throw "craftkit: $msg" }
 
     $hasClaude = Has 'claude'
-    $desktopDir = Join-Path $env:APPDATA 'Claude'
-    $hasDesktop = Test-Path $desktopDir
+    # Claude Desktop's data folder: the Microsoft Store build uses %LOCALAPPDATA%\Claude-Data\claude_<id>
+    # (older Store builds %LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude), the installer
+    # build %APPDATA%\Claude. `craftkit setup --desktop` picks the config file inside the same folders
+    # (findDesktopConfig in lib/setup.mjs), so this only decides whether Claude Desktop is here.
+    $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }
+    $roamingAppData = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME 'AppData\Roaming' }
+    $desktopDirs = @(
+        (Join-Path $localAppData 'Claude-Data\claude_*'),
+        (Join-Path $localAppData 'Packages\Claude_*\LocalCache\Roaming\Claude'),
+        (Join-Path $roamingAppData 'Claude')
+    )
+    $hasDesktop = [bool]($desktopDirs | Where-Object { Test-Path $_ -PathType Container })
     $doCode = $Target -in @('ClaudeCode', 'Both') -or ($Target -eq 'Auto' -and $hasClaude)
     $doDesktop = $Target -in @('Desktop', 'Both') -or ($Target -eq 'Auto' -and $hasDesktop)
     if (-not ($doCode -or $doDesktop)) {

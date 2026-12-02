@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Claude Desktop from the Microsoft Store on Windows: `setup --desktop`, `setup --desktop --remove` and `install.ps1` wrote to `%APPDATA%\Claude\claude_desktop_config.json`, a file that app never reads. They now use the config it does read: `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json`, or `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude\` on older Store builds, and fall back to `%APPDATA%\Claude` for the installer version. When several Store configs exist, setup uses the most recently modified one and prints its path. `install.ps1` also detects Claude Desktop when only the Store version is installed.
+
 ## 0.2.0 (2026-12-01)
 
 First public release, at github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration.

@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir, homedir, platform } from "node:os";
 import { join, parse, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,7 @@ import { isSafeProjectDir, rootFlags, effectiveRoots, isInside } from "../lib/ro
 import { pathLikeArgs, TOOLS } from "../lib/gateway.mjs";
 import { decide, classify } from "../lib/guard.mjs";
 import { SYNC, schemaSummary, makeScrubber } from "../lib/sync.mjs";
-import { zipDir } from "../lib/setup.mjs";
+import { zipDir, findDesktopConfig, desktopConfigPath } from "../lib/setup.mjs";
 import { readJsonFile } from "../lib/config.mjs";
 import { LineReader } from "../lib/jsonrpc.mjs";
 import { headlessCommand, bridgeCommand } from "../lib/launch.mjs";
@@ -183,6 +183,99 @@ test("JSON files with a byte-order mark still parse", () => {
   const p = join(d, "claude_desktop_config.json");
   writeFileSync(p, "﻿" + JSON.stringify({ mcpServers: { existing: { command: "x" } } }));
   assert.deepEqual(readJsonFile(p).mcpServers.existing, { command: "x" });
+});
+
+// A fake Windows profile: LOCALAPPDATA and APPDATA point into a temp folder, so every Claude Desktop
+// layout can be built on any OS. `files` and `dirs` are paths relative to that folder.
+function fakeWindowsProfile({ files = [], dirs = [] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "ckdesk-"));
+  const env = { LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming") };
+  mkdirSync(env.LOCALAPPDATA, { recursive: true });
+  mkdirSync(env.APPDATA, { recursive: true });
+  for (const d of dirs) mkdirSync(join(root, d), { recursive: true });
+  for (const f of files) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), "{}");
+  }
+  const at = (rel) => join(root, rel);
+  return { root, env, at, find: () => findDesktopConfig({ os: "win32", env, home: join(root, "home") }) };
+}
+
+const CFG = "claude_desktop_config.json";
+const STORE = (id) => join("Local", "Claude-Data", `claude_${id}`);
+const LEGACY = (id) => join("Local", "Packages", `Claude_${id}`, "LocalCache", "Roaming", "Claude");
+const INSTALLER = join("Roaming", "Claude");
+
+test("Claude Desktop config on Windows: nothing installed yet uses %APPDATA%\\Claude", () => {
+  const p = fakeWindowsProfile();
+  assert.deepEqual(p.find(), { path: p.at(join(INSTALLER, CFG)), source: "appdata" });
+});
+
+test("Claude Desktop config on Windows: installer build", () => {
+  const p = fakeWindowsProfile({ files: [join(INSTALLER, CFG)], dirs: [join("Local", "Packages", "Microsoft.Something_8wekyb3d8bbwe")] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(INSTALLER, CFG)));
+  assert.equal(r.source, "appdata");
+  assert.equal(r.note, undefined);
+});
+
+test("Claude Desktop config on Windows: Store build (Claude-Data) beats a stale %APPDATA% file", () => {
+  const p = fakeWindowsProfile({ files: [join(STORE("pzs8sxrjxfjjc"), CFG), join(INSTALLER, CFG), join(LEGACY("pzs8sxrjxfjjc"), CFG)] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(STORE("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(r.source, "store");
+});
+
+test("Claude Desktop config on Windows: older Store build (Packages\\…\\LocalCache)", () => {
+  const p = fakeWindowsProfile({ files: [join(LEGACY("pzs8sxrjxfjjc"), CFG), join(INSTALLER, CFG)], dirs: [STORE("pzs8sxrjxfjjc")] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(LEGACY("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(r.source, "store-legacy");
+});
+
+test("Claude Desktop config on Windows: several Store configs pick the newest and say so", () => {
+  const p = fakeWindowsProfile({ files: [join(STORE("aaaa"), CFG), join(STORE("bbbb"), CFG), join(STORE("cccc"), CFG)] });
+  const old = new Date("2026-01-01T00:00:00Z");
+  utimesSync(p.at(join(STORE("aaaa"), CFG)), old, old);
+  utimesSync(p.at(join(STORE("bbbb"), CFG)), new Date("2026-11-30T00:00:00Z"), new Date("2026-11-30T00:00:00Z"));
+  utimesSync(p.at(join(STORE("cccc"), CFG)), old, old);
+  const r = p.find();
+  assert.equal(r.path, p.at(join(STORE("bbbb"), CFG)));
+  assert.match(r.note, /Found 3 .*most recently modified/);
+  assert.ok(r.note.includes(p.at(join(STORE("aaaa"), CFG))) && r.note.includes(p.at(join(STORE("cccc"), CFG))));
+  const logged = [];
+  assert.equal(desktopConfigPath({ os: "win32", env: p.env, log: (m) => logged.push(m) }), r.path);
+  assert.deepEqual(logged, [r.note]);
+});
+
+test("Claude Desktop config on Windows: Store folder without a config yet gets the new file", () => {
+  const p = fakeWindowsProfile({ dirs: [STORE("pzs8sxrjxfjjc"), join("Local", "Claude-Data", "not-claude"), LEGACY("pzs8sxrjxfjjc")] });
+  writeFileSync(p.at(join("Local", "Claude-Data", "README.txt")), "x");
+  assert.deepEqual(p.find(), { path: p.at(join(STORE("pzs8sxrjxfjjc"), CFG)), source: "store", note: undefined });
+  // An existing installer config still wins over an empty Store folder.
+  mkdirSync(p.at(INSTALLER), { recursive: true });
+  writeFileSync(p.at(join(INSTALLER, CFG)), "{}");
+  assert.equal(p.find().path, p.at(join(INSTALLER, CFG)));
+});
+
+test("Claude Desktop config on Windows: only the older Store folder exists", () => {
+  const p = fakeWindowsProfile({ dirs: [LEGACY("pzs8sxrjxfjjc")] });
+  assert.equal(p.find().path, p.at(join(LEGACY("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(p.find().source, "store-legacy");
+});
+
+test("Claude Desktop config on Windows: missing LOCALAPPDATA/APPDATA fall back to the home folder", () => {
+  const home = mkdtempSync(join(tmpdir(), "ckhome-"));
+  mkdirSync(join(home, "AppData", "Local", "Claude-Data", "claude_x"), { recursive: true });
+  writeFileSync(join(home, "AppData", "Local", "Claude-Data", "claude_x", CFG), "{}");
+  assert.equal(findDesktopConfig({ os: "win32", env: {}, home }).path, join(home, "AppData", "Local", "Claude-Data", "claude_x", CFG));
+  assert.equal(findDesktopConfig({ os: "win32", env: {}, home: join(home, "none") }).path, join(home, "none", "AppData", "Roaming", "Claude", CFG));
+});
+
+test("Claude Desktop config on macOS and Linux is unchanged", () => {
+  assert.equal(findDesktopConfig({ os: "darwin", env: {}, home: "/Users/u" }).path, join("/Users/u", "Library", "Application Support", "Claude", CFG));
+  assert.equal(findDesktopConfig({ os: "linux", env: {}, home: "/home/u" }).path, join("/home/u", ".config", "Claude", CFG));
+  assert.equal(findDesktopConfig({ os: "linux", env: { XDG_CONFIG_HOME: "/xdg" }, home: "/home/u" }).path, join("/xdg", "Claude", CFG));
 });
 
 test("zip writer makes a readable archive", () => {
