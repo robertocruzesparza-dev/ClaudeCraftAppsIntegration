@@ -6,5 +6,11 @@
   "homepage": "https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration",
   "repository": "https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration",
   "license": "MIT",
-  "keywords": ["artcraft", "craft apps", "mcp", "design", "image editing", "vector", "video", "audio", "slides", "documents", "spreadsheets", "cad", "3d", "animation"]
+  "keywords": ["artcraft", "craft apps", "mcp", "design", "image editing", "vector", "video", "audio", "slides", "documents", "spreadsheets", "cad", "3d", "animation"],
+  "mcpServers": {
+    "craftkit": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/craftkit.mjs", "mcp"]
+    }
+  }
 }

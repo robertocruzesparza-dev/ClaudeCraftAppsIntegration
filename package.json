@@ -19,7 +19,6 @@
   },
   "files": [
     ".claude-plugin",
-    ".mcp.json",
     "bin",
     "lib",
     "hooks",
