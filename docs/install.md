@@ -69,6 +69,8 @@ Restart Claude Desktop. Upload `dist/skills/craftkit.zip` and the zips for the a
 
 Skills in Claude Desktop work only with the local `craftkit` server registered above; claude.ai on the web cannot reach apps on your computer.
 
+If you also use the Code tab of the Claude desktop app: the app passes the servers in its own config to Code sessions too, and its `craftkit` entry then answers in place of the one Claude Code starts for the session. The desktop app runs that copy itself, in `C:\Windows\System32` on Windows, and one copy serves every session, so it does not get the session's folder unless the app reports MCP roots. `craft_apps` shows which copy answered (the `MCP client` line). If it says `no MCP roots` and no project folder is granted, remove CraftKit from the desktop config (`node bin/craftkit.mjs setup --desktop --remove`) and restart the app. Code sessions then use Claude Code's copy, which gets the session's folder.
+
 ### Other MCP clients
 
 `node bin/craftkit.mjs setup --print` prints a server entry. Paste it where your client keeps MCP servers. For Claude Code without the plugin: `node bin/craftkit.mjs setup --claude-code` (MCP server only; the plugin also gives you skills and hooks).
@@ -102,7 +104,8 @@ Nothing in the Craft apps changes when you install or remove CraftKit.
 | `/craftkit:doctor` says an app is not installed | Check where its `<app>-cli` lives and set `CRAFTKIT_<APP>_CLI`, or add `installRoots` in `~/.craftkit/config.json`. |
 | Claude Desktop shows the craftkit server as failed | Usually Node is missing from the GUI's PATH. Rerun `node bin/craftkit.mjs setup --desktop`: it writes the full path to the Node you ran it with. |
 | "path … is outside the granted folders" | Save or copy the file into the primary folder that `craft_apps` reports, or add a folder under `readRoots`/`writeRoots` in the config ([configuration](configuration.md)). |
-| The project folder is not granted | CraftKit refuses drive roots, your home folder itself and system folders. Open Claude in a real project folder, or work in `~/CraftKit`. |
+| The project folder is not granted | CraftKit refuses drive roots, your home folder itself and system folders. Open Claude in a real project folder, or work in `~/CraftKit`. `craft_apps` says which folder it was offered and where it came from ([the project folder](configuration.md#the-project-folder)). |
+| Code tab of the Claude desktop app: `craft_apps` shows `C:\Windows\System32` not granted and `no MCP roots` | The desktop app's own copy of CraftKit is answering, not the per-session copy Claude Code starts. See the note under [Claude Desktop by hand](#claude-desktop-by-hand). For a client that cannot report roots, set `CRAFTKIT_PROJECT_DIR` in the server's `env`. |
 | `claude plugin marketplace add` fails | Check that `git` works and that you can reach github.com. Behind a proxy, clone the repository and add the local folder instead. |
 | A tool call times out | Long renders need `timeoutSec` (the skills say where). Raise `callTimeoutSec` in the config for everything. |
 | macOS refuses to run an app's CLI | Open the app once from Finder so macOS records it as trusted, then retry. |

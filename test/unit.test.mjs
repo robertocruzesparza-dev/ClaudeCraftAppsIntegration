@@ -5,16 +5,16 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir, homedir, platform } from "node:os";
 import { join, parse, resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { VERSION, REPO_SLUG } from "../lib/version.mjs";
-import { Readable } from "node:stream";
+import { Readable, PassThrough } from "node:stream";
 import { APPS, APP_IDS, getApp, defaultPort } from "../lib/apps.mjs";
-import { isSafeProjectDir, rootFlags, effectiveRoots, isInside } from "../lib/roots.mjs";
-import { pathLikeArgs, TOOLS } from "../lib/gateway.mjs";
+import { isSafeProjectDir, rootFlags, effectiveRoots, isInside, computeRoots, pickProjectDirs, rootUriToPath } from "../lib/roots.mjs";
+import { pathLikeArgs, TOOLS, Gateway } from "../lib/gateway.mjs";
 import { decide, classify } from "../lib/guard.mjs";
 import { SYNC, schemaSummary, makeScrubber } from "../lib/sync.mjs";
 import { zipDir } from "../lib/setup.mjs";
-import { readJsonFile } from "../lib/config.mjs";
+import { readJsonFile, loadConfig } from "../lib/config.mjs";
 import { LineReader } from "../lib/jsonrpc.mjs";
 import { headlessCommand, bridgeCommand } from "../lib/launch.mjs";
 
@@ -68,6 +68,166 @@ test("project folder safety", () => {
   const d = mkdtempSync(join(tmpdir(), "ck-"));
   assert.equal(isSafeProjectDir(d).ok, true);
   if (platform() === "win32" && process.env.ProgramFiles) assert.equal(isSafeProjectDir(process.env.ProgramFiles).ok, false, "Program Files");
+});
+
+// A folder that exists and is never granted: what the Claude desktop app on Windows starts MCP servers in.
+const SYSTEM_DIR = platform() === "win32" ? join(process.env.SystemRoot || "C:\\Windows", "System32") : "/usr/bin";
+const fileUri = (p) => pathToFileURL(p).href;
+
+function sourcesCfg(over = {}) {
+  return { useProjectDir: true, useClientRoots: true, projectDirEnv: [], cwd: SYSTEM_DIR, workspace: mkdtempSync(join(tmpdir(), "ckws-")), readRoots: [], writeRoots: [], mediaFolders: false, ...over };
+}
+
+test("project folder sources: client roots, then env, then a safe working folder", () => {
+  const [a, b, c] = ["cka-", "ckb-", "ckc-"].map((x) => mkdtempSync(join(tmpdir(), x)));
+  const env = [{ from: "CRAFTKIT_PROJECT_DIR", dir: b }];
+  const same = (x, y) => assert.equal(resolve(x).toLowerCase(), resolve(y).toLowerCase());
+
+  let r = computeRoots(sourcesCfg({ projectDirEnv: env, cwd: c }), { clientRoots: [{ uri: fileUri(a), name: "proj" }] });
+  same(r.primary, a);
+  assert.equal(r.projectSource, "the client's MCP roots");
+  assert.ok(r.write.some((p) => resolve(p) === resolve(a)), "the root is writable");
+
+  r = computeRoots(sourcesCfg({ projectDirEnv: env, cwd: c }));
+  same(r.primary, b);
+  assert.equal(r.projectSource, "CRAFTKIT_PROJECT_DIR");
+
+  r = computeRoots(sourcesCfg({ projectDirEnv: [{ from: "CRAFTKIT_PROJECT_DIR", dir: b }, { from: "CLAUDE_PROJECT_DIR", dir: a }] }));
+  same(r.primary, b);
+
+  r = computeRoots(sourcesCfg({ cwd: c }));
+  same(r.primary, c);
+  assert.equal(r.projectSource, "the server's working folder");
+
+  // Started in a system folder with nothing else to go on: the workspace, and a note saying why.
+  const cfg = sourcesCfg();
+  r = computeRoots(cfg);
+  assert.equal(r.project, null);
+  assert.equal(r.primary, cfg.workspace);
+  assert.match(r.notes.join(" "), /not granted: it is inside the system folder/);
+
+  // An empty or unsafe client root list falls through to the next source.
+  same(computeRoots(sourcesCfg({ projectDirEnv: env }), { clientRoots: [] }).primary, b);
+  r = computeRoots(sourcesCfg({ projectDirEnv: env }), { clientRoots: [{ uri: fileUri(parse(a).root) }, { uri: fileUri(homedir()) }] });
+  same(r.primary, b);
+  assert.match(r.notes.join(" "), /from the client's MCP roots\) not granted: it is a filesystem root/);
+  assert.match(r.notes.join(" "), /is the home folder itself/);
+
+  // An unsafe env folder falls through to a safe working folder.
+  same(computeRoots(sourcesCfg({ projectDirEnv: [{ from: "CRAFTKIT_PROJECT_DIR", dir: homedir() }], cwd: c })).primary, c);
+
+  // Several safe client roots: all granted, the first is primary.
+  r = computeRoots(sourcesCfg(), { clientRoots: [{ uri: fileUri(a) }, { uri: "https://example.com/repo" }, { uri: fileUri(c) }] });
+  same(r.primary, a);
+  assert.equal(r.projectDirs.length, 2);
+  assert.ok(r.write.some((p) => resolve(p) === resolve(c)));
+  assert.match(r.notes.join(" "), /https:\/\/example.com\/repo skipped/);
+
+  // Switches.
+  same(computeRoots(sourcesCfg({ useClientRoots: false, projectDirEnv: env }), { clientRoots: [{ uri: fileUri(a) }] }).primary, b);
+  const off = sourcesCfg({ useProjectDir: false, projectDirEnv: env, cwd: c });
+  assert.equal(computeRoots(off, { clientRoots: [{ uri: fileUri(a) }] }).primary, off.workspace);
+  assert.deepEqual(pickProjectDirs(off, [{ uri: fileUri(a) }]).dirs, []);
+});
+
+test("MCP root URIs become local paths", () => {
+  const d = mkdtempSync(join(tmpdir(), "ckuri-"));
+  assert.equal(resolve(rootUriToPath({ uri: fileUri(d) })), resolve(d));
+  assert.equal(resolve(rootUriToPath(fileUri(d))), resolve(d));
+  assert.equal(rootUriToPath({ uri: "https://example.com" }), null);
+  assert.equal(rootUriToPath({ uri: "file://server-only-bad-%" }), null);
+  assert.equal(rootUriToPath({}), null);
+});
+
+// A fake MCP client talking to an in-process gateway over streams.
+function fakeClient({ capabilities = { roots: { listChanged: true } }, answerRoots, rootsTimeoutMs = 2000, cfg: over = {} }) {
+  const cfg = { ...loadConfig(), ...sourcesCfg(), ...over };
+  const gw = new Gateway({ cfg, rootsTimeoutMs });
+  const toServer = new PassThrough();
+  const fromServer = new PassThrough();
+  gw.serve(toServer, fromServer);
+  const send = (o) => toServer.write(JSON.stringify(o) + "\n");
+  const pending = new Map();
+  const rootsAsked = [];
+  let nextId = 1;
+  new LineReader(fromServer).on("message", (m) => {
+    if (m.method === "roots/list") {
+      rootsAsked.push(m.id);
+      const reply = answerRoots?.();
+      if (reply) send({ jsonrpc: "2.0", id: m.id, ...reply });
+      return;
+    }
+    const p = pending.get(m.id);
+    if (p) {
+      pending.delete(m.id);
+      p(m);
+    }
+  });
+  const rpc = (method, params = {}) =>
+    new Promise((res) => {
+      const id = nextId++;
+      pending.set(id, res);
+      send({ jsonrpc: "2.0", id, method, params });
+    });
+  const apps = async () => (await rpc("tools/call", { name: "craft_apps", arguments: { versions: false } })).result.content[0].text;
+  const init = () => rpc("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo: { name: "fake", version: "0" } });
+  return { gw, cfg, send, rpc, apps, init, rootsAsked, notify: (method) => send({ jsonrpc: "2.0", method }) };
+}
+
+const primaryOf = (text) => text.match(/^Primary folder[^:]*: (.*)$/m)[1].trim();
+
+test("gateway takes the project folder from the client's roots and follows list_changed", async () => {
+  const [a, b] = ["ckr1-", "ckr2-"].map((x) => mkdtempSync(join(tmpdir(), x)));
+  let current = a;
+  const c = fakeClient({ answerRoots: () => ({ result: { roots: [{ uri: fileUri(current), name: "proj" }] } }) });
+  const init = await c.init();
+  assert.match(init.result.instructions, /the session's project folder \(from your MCP roots\)/);
+  c.notify("notifications/initialized");
+  let text = await c.apps();
+  assert.equal(resolve(primaryOf(text)), resolve(a));
+  assert.match(text, /Project folder \(from the client's MCP roots\)/);
+  assert.equal(c.rootsAsked.length, 1);
+  current = b;
+  c.notify("notifications/roots/list_changed");
+  text = await c.apps();
+  assert.equal(resolve(primaryOf(text)), resolve(b));
+  assert.equal(c.rootsAsked.length, 2);
+});
+
+test("gateway asks for roots before the first tool call even without notifications/initialized", async () => {
+  const a = mkdtempSync(join(tmpdir(), "ckr3-"));
+  const c = fakeClient({ answerRoots: () => ({ result: { roots: [{ uri: fileUri(a) }] } }) });
+  await c.init();
+  assert.equal(resolve(primaryOf(await c.apps())), resolve(a));
+});
+
+test("gateway falls back when the client has no roots, refuses, or never answers", async () => {
+  const b = mkdtempSync(join(tmpdir(), "ckr4-"));
+  const env = [{ from: "CLAUDE_PROJECT_DIR", dir: b }];
+
+  const none = fakeClient({ capabilities: {}, cfg: { projectDirEnv: env } });
+  await none.init();
+  none.notify("notifications/initialized");
+  assert.equal(resolve(primaryOf(await none.apps())), resolve(b));
+  assert.equal(none.rootsAsked.length, 0, "no roots/list for a client without the roots capability");
+
+  const refuses = fakeClient({ answerRoots: () => ({ error: { code: -32601, message: "Method not found" } }), cfg: { projectDirEnv: env } });
+  await refuses.init();
+  refuses.notify("notifications/initialized");
+  let text = await refuses.apps();
+  assert.equal(resolve(primaryOf(text)), resolve(b));
+  assert.match(text, /Could not read the client's MCP roots: Method not found/);
+
+  const silent = fakeClient({ answerRoots: () => null, rootsTimeoutMs: 150 });
+  await silent.init();
+  silent.notify("notifications/initialized");
+  text = await silent.apps();
+  assert.equal(primaryOf(text), silent.cfg.workspace);
+  assert.match(text, /roots\/list got no answer/);
+  assert.match(text, /No project folder granted/);
+  assert.equal(silent.rootsAsked.length, 1, "a client that never answers is asked once, not on every call");
+  await silent.apps();
+  assert.equal(silent.rootsAsked.length, 1);
 });
 
 test("isInside", () => {
