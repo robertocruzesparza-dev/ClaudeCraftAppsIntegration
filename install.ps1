@@ -4,9 +4,13 @@
 
 .DESCRIPTION
   Claude Code: adds the CraftKit marketplace from GitHub and installs (or updates) the craftkit
-  plugin, which brings the MCP gateway, the skills, the slash commands and the hooks.
-  Claude Desktop: downloads CraftKit to a folder, registers its MCP server in Claude Desktop's
-  config (backing the config up first) and builds skill zips to upload under Settings > Capabilities > Skills.
+  plugin, which brings the MCP gateway, the skills, the slash commands and the hooks. When the
+  Claude desktop app is installed too, also registers CraftKit as a user MCP server with its guard
+  hook, because the desktop app's Code tab does not load plugins installed with the claude command.
+  Claude Desktop (the installer build or the Microsoft Store build): downloads CraftKit to a folder,
+  registers it as craftkit-desktop for Chat and Cowork (backing the config up first; it never takes a
+  project folder, and Claude Code's settings deny it so Code sessions keep their own copy) and builds
+  skill zips to upload under Settings > Capabilities > Skills.
   Needs Node.js 18 or newer. Run it again at any time to update.
 
 .EXAMPLE
@@ -42,8 +46,18 @@ param(
     function Fail($msg) { throw "craftkit: $msg" }
 
     $hasClaude = Has 'claude'
-    $desktopDir = Join-Path $env:APPDATA 'Claude'
-    $hasDesktop = Test-Path $desktopDir
+    # Claude Desktop keeps its config in %APPDATA%\Claude (installer build) or, for the Microsoft Store
+    # build, in %LOCALAPPDATA%\Claude-Data\claude_* or %LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude.
+    # The write itself goes through `craftkit setup --desktop`, which picks the right file
+    # (findDesktopConfig in lib/setup.mjs), so this only decides whether Claude Desktop is here.
+    $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }
+    $roamingAppData = if ($env:APPDATA) { $env:APPDATA } else { Join-Path $HOME 'AppData\Roaming' }
+    $desktopDirs = @(
+        (Join-Path $localAppData 'Claude-Data\claude_*'),
+        (Join-Path $localAppData 'Packages\Claude_*\LocalCache\Roaming\Claude'),
+        (Join-Path $roamingAppData 'Claude')
+    )
+    $hasDesktop = [bool]($desktopDirs | Where-Object { Test-Path $_ -PathType Container })
     $doCode = $Target -in @('ClaudeCode', 'Both') -or ($Target -eq 'Auto' -and $hasClaude)
     $doDesktop = $Target -in @('Desktop', 'Both') -or ($Target -eq 'Auto' -and $hasDesktop)
     if (-not ($doCode -or $doDesktop)) {
@@ -56,6 +70,9 @@ param(
         if ($doCode -and $hasClaude) {
             claude plugin uninstall $Plugin | Out-Host
             claude plugin marketplace remove craftkit | Out-Host
+            if (Test-Path (Join-Path $Dir 'bin\craftkit.mjs')) {
+                node (Join-Path $Dir 'bin\craftkit.mjs') setup --claude-code --remove
+            }
         }
         if ($doDesktop -and (Test-Path (Join-Path $Dir 'bin\craftkit.mjs'))) {
             node (Join-Path $Dir 'bin\craftkit.mjs') setup --desktop --remove
@@ -73,6 +90,35 @@ param(
     }
     $major = [int]((node --version) -replace '^v(\d+).*', '$1')
     if ($major -lt 18) { Fail "Node.js $(node --version) is too old; CraftKit needs 18 or newer." }
+
+    # CraftKit's own copy in $Dir: Claude Desktop runs it, and so does Claude Code's user MCP server.
+    # Downloaded or updated once per run.
+    $copy = @{ cli = $null }
+    function Get-Copy {
+        if ($copy.cli) { return $copy.cli }
+        if (Has 'git') {
+            if (Test-Path (Join-Path $Dir '.git')) { Say "updating $Dir..."; git -C $Dir pull --ff-only | Out-Host }
+            else {
+                if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
+                Say "downloading CraftKit to $Dir..."
+                git clone --depth 1 "https://github.com/$Slug.git" $Dir | Out-Host
+            }
+        } else {
+            $zip = Join-Path $env:TEMP 'craftkit-main.zip'
+            Say "downloading CraftKit to $Dir..."
+            Invoke-WebRequest "https://github.com/$Slug/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
+            $tmp = Join-Path $env:TEMP ('craftkit-' + [guid]::NewGuid())
+            Expand-Archive $zip $tmp
+            if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
+            New-Item -ItemType Directory (Split-Path $Dir) -Force | Out-Null
+            Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $Dir
+            Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        $cli = Join-Path $Dir 'bin\craftkit.mjs'
+        if (-not (Test-Path $cli)) { Fail "download failed: $cli is missing." }
+        $copy.cli = $cli
+        return $cli
+    }
 
     if ($doCode) {
         if (-not $hasClaude) { Say 'the claude command was not found; skipping Claude Code.' }
@@ -97,36 +143,23 @@ param(
                 claude plugin install $Plugin | Out-Host
                 if ($LASTEXITCODE) { Fail 'plugin install failed (see above).' }
             }
+            if ($hasDesktop) {
+                Say "the Claude desktop app is here too. Its Code tab does not load plugins installed with the claude command, so CraftKit is also registered as a user MCP server, with its guard hook."
+                $cli = Get-Copy
+                node $cli setup --claude-code
+                if ($LASTEXITCODE) { Fail 'could not register CraftKit with Claude Code (see above).' }
+            }
             Say 'Claude Code: done. Start a new session and run /craftkit:doctor.'
         }
     }
 
     if ($doDesktop) {
-        if (Has 'git') {
-            if (Test-Path (Join-Path $Dir '.git')) { Say "updating $Dir..."; git -C $Dir pull --ff-only | Out-Host }
-            else {
-                if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
-                Say "downloading CraftKit to $Dir..."
-                git clone --depth 1 "https://github.com/$Slug.git" $Dir | Out-Host
-            }
-        } else {
-            $zip = Join-Path $env:TEMP 'craftkit-main.zip'
-            Say "downloading CraftKit to $Dir..."
-            Invoke-WebRequest "https://github.com/$Slug/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
-            $tmp = Join-Path $env:TEMP ('craftkit-' + [guid]::NewGuid())
-            Expand-Archive $zip $tmp
-            if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
-            New-Item -ItemType Directory (Split-Path $Dir) -Force | Out-Null
-            Move-Item (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName $Dir
-            Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        $cli = Join-Path $Dir 'bin\craftkit.mjs'
-        if (-not (Test-Path $cli)) { Fail "download failed: $cli is missing." }
+        $cli = Get-Copy
         node $cli setup --desktop
         if ($LASTEXITCODE) { Fail 'could not register CraftKit in Claude Desktop (see above).' }
         node $cli pack-skills (Join-Path $Dir 'dist\skills') | Out-Null
         if ($LASTEXITCODE) { Fail 'could not build the skill zips (see above).' }
-        Say "Claude Desktop: restart it, then upload the skill zips from $(Join-Path $Dir 'dist\skills') under Settings > Capabilities > Skills (craftkit.zip first)."
+        Say "Claude Desktop: quit it completely (tray icon > Quit) and start it again, then upload the skill zips from $(Join-Path $Dir 'dist\skills') under Settings > Capabilities > Skills (craftkit.zip first)."
     }
 
     # Which Craft apps can CraftKit see?

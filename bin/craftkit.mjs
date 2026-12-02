@@ -197,7 +197,7 @@ async function doctor(deep) {
 }
 
 async function setup(args) {
-  const { setupDesktop, setupClaudeCode, genericSnippet, removeDesktop, runClaude } = await import("../lib/setup.mjs");
+  const { setupDesktop, setupClaudeCode, genericSnippet, removeDesktop, removeGuardHook, runClaude } = await import("../lib/setup.mjs");
   const dryRun = args.includes("--dry-run");
   const direct = args.includes("--direct");
   if (args.includes("--remove")) {
@@ -207,6 +207,7 @@ async function setup(args) {
         if (dryRun) console.log(`Would run: claude mcp remove ${name} --scope ${args.includes("--project") ? "project" : "user"}`);
         else if (runClaude(["mcp", "remove", name, "--scope", args.includes("--project") ? "project" : "user"]).ok) console.log(`Removed the ${name} MCP server from Claude Code.`);
       }
+      if (!args.includes("--project")) removeGuardHook({ dryRun });
     }
     return;
   }

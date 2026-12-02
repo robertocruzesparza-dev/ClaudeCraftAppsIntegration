@@ -2,9 +2,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { tmpdir, homedir, platform } from "node:os";
-import { join, parse, resolve, dirname } from "node:path";
+import { join, parse, resolve, dirname, basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { VERSION, REPO_SLUG } from "../lib/version.mjs";
 import { Readable, PassThrough } from "node:stream";
@@ -13,7 +13,7 @@ import { isSafeProjectDir, rootFlags, effectiveRoots, isInside, computeRoots, pi
 import { pathLikeArgs, TOOLS, Gateway } from "../lib/gateway.mjs";
 import { decide, classify } from "../lib/guard.mjs";
 import { SYNC, schemaSummary, makeScrubber } from "../lib/sync.mjs";
-import { zipDir } from "../lib/setup.mjs";
+import { zipDir, findDesktopConfig, desktopConfigPath, setupDesktop, removeDesktop, setupGuardHook, removeGuardHook, setupClaudeCode, guardHookEntry, claudeSettingsPath } from "../lib/setup.mjs";
 import { readJsonFile, loadConfig } from "../lib/config.mjs";
 import { LineReader } from "../lib/jsonrpc.mjs";
 import { headlessCommand, bridgeCommand } from "../lib/launch.mjs";
@@ -142,7 +142,7 @@ test("MCP root URIs become local paths", () => {
 });
 
 // A fake MCP client talking to an in-process gateway over streams.
-function fakeClient({ capabilities = { roots: { listChanged: true } }, answerRoots, rootsTimeoutMs = 2000, cfg: over = {} }) {
+function fakeClient({ capabilities = { roots: { listChanged: true } }, answerRoots, rootsTimeoutMs = 2000, cfg: over = {}, clientName = "fake" }) {
   const cfg = { ...loadConfig(), ...sourcesCfg(), ...over };
   const gw = new Gateway({ cfg, rootsTimeoutMs });
   const toServer = new PassThrough();
@@ -172,7 +172,7 @@ function fakeClient({ capabilities = { roots: { listChanged: true } }, answerRoo
       send({ jsonrpc: "2.0", id, method, params });
     });
   const apps = async () => (await rpc("tools/call", { name: "craft_apps", arguments: { versions: false } })).result.content[0].text;
-  const init = () => rpc("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo: { name: "fake", version: "0" } });
+  const init = () => rpc("initialize", { protocolVersion: "2025-06-18", capabilities, clientInfo: { name: clientName, version: "0" } });
   return { gw, cfg, send, rpc, apps, init, rootsAsked, notify: (method) => send({ jsonrpc: "2.0", method }) };
 }
 
@@ -345,6 +345,289 @@ test("JSON files with a byte-order mark still parse", () => {
   const p = join(d, "claude_desktop_config.json");
   writeFileSync(p, "﻿" + JSON.stringify({ mcpServers: { existing: { command: "x" } } }));
   assert.deepEqual(readJsonFile(p).mcpServers.existing, { command: "x" });
+});
+
+// ---- Claude Desktop config location ------------------------------------------------------------
+
+// A fake Windows profile: LOCALAPPDATA and APPDATA point into a temp folder, so every Claude Desktop
+// layout can be built on any OS. `files` and `dirs` are paths relative to that folder.
+function fakeWindowsProfile({ files = [], dirs = [] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "ckdesk-"));
+  const env = { LOCALAPPDATA: join(root, "Local"), APPDATA: join(root, "Roaming") };
+  mkdirSync(env.LOCALAPPDATA, { recursive: true });
+  mkdirSync(env.APPDATA, { recursive: true });
+  for (const d of dirs) mkdirSync(join(root, d), { recursive: true });
+  for (const f of files) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    writeFileSync(join(root, f), "{}");
+  }
+  const at = (rel) => join(root, rel);
+  return { root, env, at, find: () => findDesktopConfig({ os: "win32", env, home: join(root, "home") }) };
+}
+
+const CFG = "claude_desktop_config.json";
+const STORE = (id) => join("Local", "Claude-Data", `claude_${id}`);
+const LEGACY = (id) => join("Local", "Packages", `Claude_${id}`, "LocalCache", "Roaming", "Claude");
+const INSTALLER = join("Roaming", "Claude");
+
+test("Claude Desktop config on Windows: nothing installed yet uses %APPDATA%\\Claude", () => {
+  const p = fakeWindowsProfile();
+  assert.deepEqual(p.find(), { path: p.at(join(INSTALLER, CFG)), source: "appdata" });
+});
+
+test("Claude Desktop config on Windows: installer build", () => {
+  const p = fakeWindowsProfile({ files: [join(INSTALLER, CFG)], dirs: [join("Local", "Packages", "Microsoft.Something_8wekyb3d8bbwe")] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(INSTALLER, CFG)));
+  assert.equal(r.source, "appdata");
+  assert.equal(r.note, undefined);
+});
+
+test("Claude Desktop config on Windows: Store build (Claude-Data) beats a stale %APPDATA% file", () => {
+  const p = fakeWindowsProfile({ files: [join(STORE("pzs8sxrjxfjjc"), CFG), join(INSTALLER, CFG), join(LEGACY("pzs8sxrjxfjjc"), CFG)] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(STORE("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(r.source, "store");
+});
+
+test("Claude Desktop config on Windows: older Store build (Packages\\…\\LocalCache)", () => {
+  const p = fakeWindowsProfile({ files: [join(LEGACY("pzs8sxrjxfjjc"), CFG), join(INSTALLER, CFG)], dirs: [STORE("pzs8sxrjxfjjc")] });
+  const r = p.find();
+  assert.equal(r.path, p.at(join(LEGACY("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(r.source, "store-legacy");
+});
+
+test("Claude Desktop config on Windows: several Store configs pick the newest and say so", () => {
+  const p = fakeWindowsProfile({ files: [join(STORE("aaaa"), CFG), join(STORE("bbbb"), CFG), join(STORE("cccc"), CFG)] });
+  const old = new Date("2026-01-01T00:00:00Z");
+  utimesSync(p.at(join(STORE("aaaa"), CFG)), old, old);
+  utimesSync(p.at(join(STORE("bbbb"), CFG)), new Date("2026-11-30T00:00:00Z"), new Date("2026-11-30T00:00:00Z"));
+  utimesSync(p.at(join(STORE("cccc"), CFG)), old, old);
+  const r = p.find();
+  assert.equal(r.path, p.at(join(STORE("bbbb"), CFG)));
+  assert.match(r.note, /Found 3 .*most recently modified/);
+  assert.ok(r.note.includes(p.at(join(STORE("aaaa"), CFG))) && r.note.includes(p.at(join(STORE("cccc"), CFG))));
+  const logged = [];
+  assert.equal(desktopConfigPath({ os: "win32", env: p.env, log: (m) => logged.push(m) }), r.path);
+  assert.deepEqual(logged, [r.note]);
+});
+
+test("Claude Desktop config on Windows: Store folder without a config yet gets the new file", () => {
+  const p = fakeWindowsProfile({ dirs: [STORE("pzs8sxrjxfjjc"), join("Local", "Claude-Data", "not-claude"), LEGACY("pzs8sxrjxfjjc")] });
+  writeFileSync(p.at(join("Local", "Claude-Data", "README.txt")), "x");
+  assert.deepEqual(p.find(), { path: p.at(join(STORE("pzs8sxrjxfjjc"), CFG)), source: "store", note: undefined });
+  // An existing installer config still wins over an empty Store folder.
+  mkdirSync(p.at(INSTALLER), { recursive: true });
+  writeFileSync(p.at(join(INSTALLER, CFG)), "{}");
+  assert.equal(p.find().path, p.at(join(INSTALLER, CFG)));
+});
+
+test("Claude Desktop config on Windows: only the older Store folder exists", () => {
+  const p = fakeWindowsProfile({ dirs: [LEGACY("pzs8sxrjxfjjc")] });
+  assert.equal(p.find().path, p.at(join(LEGACY("pzs8sxrjxfjjc"), CFG)));
+  assert.equal(p.find().source, "store-legacy");
+});
+
+test("Claude Desktop config on Windows: missing LOCALAPPDATA/APPDATA fall back to the home folder", () => {
+  const home = mkdtempSync(join(tmpdir(), "ckhome-"));
+  mkdirSync(join(home, "AppData", "Local", "Claude-Data", "claude_x"), { recursive: true });
+  writeFileSync(join(home, "AppData", "Local", "Claude-Data", "claude_x", CFG), "{}");
+  assert.equal(findDesktopConfig({ os: "win32", env: {}, home }).path, join(home, "AppData", "Local", "Claude-Data", "claude_x", CFG));
+  assert.equal(findDesktopConfig({ os: "win32", env: {}, home: join(home, "none") }).path, join(home, "none", "AppData", "Roaming", "Claude", CFG));
+});
+
+test("Claude Desktop config on macOS and Linux is unchanged", () => {
+  assert.equal(findDesktopConfig({ os: "darwin", env: {}, home: "/Users/u" }).path, join("/Users/u", "Library", "Application Support", "Claude", CFG));
+  assert.equal(findDesktopConfig({ os: "linux", env: {}, home: "/home/u" }).path, join("/home/u", ".config", "Claude", CFG));
+  assert.equal(findDesktopConfig({ os: "linux", env: { XDG_CONFIG_HOME: "/xdg" }, home: "/home/u" }).path, join("/xdg", "Claude", CFG));
+});
+
+// ---- setup --desktop and Claude Code's settings ----------------------------------------------
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+const backupsOf = (p) => readdirSync(dirname(p)).filter((n) => n.startsWith(`${basename(p)}.craftkit-backup-`));
+
+// A Store-build profile with a desktop config, and (claude: true) a Claude Code folder in `home`.
+function desktopProfile({ servers = {}, settings, claude = true } = {}) {
+  const p = fakeWindowsProfile({ dirs: [STORE("pzs8sxrjxfjjc")] });
+  const config = p.at(join(STORE("pzs8sxrjxfjjc"), CFG));
+  writeFileSync(config, JSON.stringify({ mcpServers: servers, preferences: { keep: true } }, null, 2));
+  const home = p.at("home");
+  if (claude) mkdirSync(join(home, ".claude"), { recursive: true });
+  const settingsPath = join(home, ".claude", "settings.json");
+  if (settings !== undefined) writeFileSync(settingsPath, typeof settings === "string" ? settings : JSON.stringify(settings, null, 2));
+  const logs = [];
+  const opts = { os: "win32", env: p.env, home, log: (m) => logs.push(m) };
+  return { ...p, config, home, settingsPath, logs, opts };
+}
+
+test("setup --desktop registers craftkit-desktop without a project folder and denies it in Claude Code", () => {
+  const d = desktopProfile({ servers: { rea: { command: "x" } }, settings: { permissions: { deny: ["Bash(rm -rf *)"] }, hooks: { Stop: [] } } });
+  setupDesktop(REPO_ROOT, d.opts);
+  const cfg = readJson(d.config);
+  assert.deepEqual(Object.keys(cfg.mcpServers).sort(), ["craftkit-desktop", "rea"]);
+  const e = cfg.mcpServers["craftkit-desktop"];
+  assert.equal(e.command, process.execPath);
+  assert.deepEqual(e.args, [join(REPO_ROOT, "bin", "craftkit.mjs"), "mcp"]);
+  assert.deepEqual(e.env, { CRAFTKIT_NO_PROJECT_DIR: "1" });
+  assert.deepEqual(cfg.preferences, { keep: true });
+  const s = readJson(d.settingsPath);
+  assert.deepEqual(s.permissions.deny, ["Bash(rm -rf *)", "mcp__craftkit-desktop"]);
+  assert.deepEqual(s.hooks, { Stop: [] });
+  assert.match(d.logs.join("\n"), /Quit Claude Desktop completely/);
+  assert.equal(backupsOf(d.config).length, 1);
+  assert.equal(backupsOf(d.settingsPath).length, 1);
+
+  // A second run changes nothing in Claude Code's settings.
+  setupDesktop(REPO_ROOT, d.opts);
+  assert.deepEqual(readJson(d.settingsPath).permissions.deny, ["Bash(rm -rf *)", "mcp__craftkit-desktop"]);
+  assert.equal(backupsOf(d.settingsPath).length, 1);
+});
+
+test("setup --desktop replaces an older craftkit entry and leaves other servers alone", () => {
+  const old = { command: "node", args: ["C:\\old\\bin\\craftkit.mjs", "mcp"] };
+  const theirs = { command: "node", args: ["C:\\somewhere\\else.mjs"] };
+  const d = desktopProfile({ servers: { craftkit: old, photocraft: { command: "node", args: ["C:\\old\\bin\\craftkit.mjs", "direct", "photocraft"] }, mytool: theirs }, settings: {} });
+  setupDesktop(REPO_ROOT, d.opts);
+  const names = Object.keys(readJson(d.config).mcpServers).sort();
+  assert.deepEqual(names, ["craftkit-desktop", "mytool"]);
+  assert.match(d.logs.join("\n"), /Removed the older entries craftkit, photocraft/);
+
+  // A server of the user's own that happens to be called craftkit, but is not CraftKit, stays.
+  const d2 = desktopProfile({ servers: { craftkit: theirs } });
+  setupDesktop(REPO_ROOT, d2.opts);
+  assert.deepEqual(Object.keys(readJson(d2.config).mcpServers).sort(), ["craftkit", "craftkit-desktop"]);
+});
+
+test("setup --desktop --direct and back: per-app desktop entries and their deny rules follow the mode", () => {
+  const d = desktopProfile({ settings: { permissions: { allow: ["Read"] } } });
+  setupDesktop(REPO_ROOT, { ...d.opts, direct: true });
+  let servers = readJson(d.config).mcpServers;
+  assert.deepEqual(Object.keys(servers).sort(), APP_IDS.map((id) => `${id}-desktop`).sort());
+  assert.deepEqual(servers["photocraft-desktop"].args.slice(1), ["direct", "photocraft"]);
+  assert.deepEqual(servers["photocraft-desktop"].env, { CRAFTKIT_NO_PROJECT_DIR: "1" });
+  assert.equal(readJson(d.settingsPath).permissions.deny.length, APP_IDS.length);
+
+  setupDesktop(REPO_ROOT, d.opts);
+  servers = readJson(d.config).mcpServers;
+  assert.deepEqual(Object.keys(servers), ["craftkit-desktop"]);
+  assert.deepEqual(readJson(d.settingsPath).permissions, { allow: ["Read"], deny: ["mcp__craftkit-desktop"] });
+});
+
+test("setup --desktop without Claude Code leaves its settings alone and says how to add the rule later", () => {
+  const d = desktopProfile({ claude: false });
+  setupDesktop(REPO_ROOT, d.opts);
+  assert.ok(readJson(d.config).mcpServers["craftkit-desktop"]);
+  assert.equal(existsSync(join(d.home, ".claude")), false);
+  assert.match(d.logs.join("\n"), /Claude Code is not set up here.*run setup --desktop again/);
+});
+
+test("setup --desktop leaves a broken Claude Code settings file unchanged", () => {
+  const d = desktopProfile({ settings: "{ not json" });
+  setupDesktop(REPO_ROOT, d.opts);
+  assert.ok(readJson(d.config).mcpServers["craftkit-desktop"]);
+  assert.equal(readFileSync(d.settingsPath, "utf8"), "{ not json");
+  assert.match(d.logs.join("\n"), /not valid JSON.*left it unchanged/);
+});
+
+test("setup --desktop --dry-run writes nothing", () => {
+  const d = desktopProfile({ servers: { craftkit: { command: "node", args: ["/x/bin/craftkit.mjs", "mcp"] } }, settings: {} });
+  const before = [readFileSync(d.config, "utf8"), readFileSync(d.settingsPath, "utf8")];
+  setupDesktop(REPO_ROOT, { ...d.opts, dryRun: true });
+  assert.deepEqual([readFileSync(d.config, "utf8"), readFileSync(d.settingsPath, "utf8")], before);
+  const log = d.logs.join("\n");
+  assert.match(log, /Would write .*claude_desktop_config\.json/);
+  assert.match(log, /Would remove the older entries craftkit/);
+  assert.match(log, /Would add mcp__craftkit-desktop to permissions\.deny/);
+});
+
+test("setup --desktop --remove takes out every CraftKit entry and only CraftKit's deny rules", () => {
+  const d = desktopProfile({ servers: { rea: { command: "x" } }, settings: { permissions: { deny: ["Bash(rm -rf *)"] } } });
+  setupDesktop(REPO_ROOT, d.opts);
+  const cfg = readJson(d.config);
+  cfg.mcpServers.craftkit = { command: "node", args: ["/old/bin/craftkit.mjs", "mcp"] };
+  writeFileSync(d.config, JSON.stringify(cfg));
+  assert.equal(removeDesktop(d.opts), true);
+  assert.deepEqual(Object.keys(readJson(d.config).mcpServers), ["rea"]);
+  assert.deepEqual(readJson(d.settingsPath).permissions, { deny: ["Bash(rm -rf *)"] });
+  assert.equal(removeDesktop(d.opts), false);
+});
+
+test("guard hook: setup adds it once, replaces an older copy, keeps other hooks; remove takes only it out", () => {
+  const home = mkdtempSync(join(tmpdir(), "ckhook-"));
+  const settingsPath = claudeSettingsPath({ env: {}, home });
+  const other = { matcher: "Bash|PowerShell", hooks: [{ type: "command", command: "node guard-bash.mjs" }] };
+  const olderGuard = { matcher: "mcp__.*craftkit.*__craft_(call|cli)|old", hooks: [{ type: "command", command: 'node "C:/Projects/craftkit/hooks/guard.mjs"', timeout: 10 }] };
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writeFileSync(settingsPath, JSON.stringify({ hooks: { PreToolUse: [other, olderGuard] } }));
+  const logs = [];
+  const opts = { env: {}, home, log: (m) => logs.push(m) };
+
+  setupGuardHook(REPO_ROOT, opts);
+  const want = guardHookEntry(REPO_ROOT);
+  assert.deepEqual(readJson(settingsPath).hooks.PreToolUse, [other, want]);
+  assert.equal(want.matcher, readJson(join(REPO_ROOT, "hooks", "hooks.json")).hooks.PreToolUse[0].matcher);
+  assert.ok(!want.hooks[0].command.includes("\\"), "forward slashes only, so bash and cmd both read the command");
+  assert.match(guardHookEntry(REPO_ROOT, { os: "win32" }).hooks[0].command, /^node ".+\/hooks\/guard\.mjs"$/);
+  assert.match(guardHookEntry(REPO_ROOT, { os: "darwin" }).hooks[0].command, /^".+" ".+\/hooks\/guard\.mjs"$/);
+
+  setupGuardHook(REPO_ROOT, opts);
+  assert.deepEqual(readJson(settingsPath).hooks.PreToolUse, [other, want]);
+  assert.match(logs.at(-1), /already in/);
+
+  removeGuardHook(opts);
+  assert.deepEqual(readJson(settingsPath).hooks.PreToolUse, [other]);
+
+  // With no settings file yet, setup creates one.
+  const fresh = mkdtempSync(join(tmpdir(), "ckhook2-"));
+  setupGuardHook(REPO_ROOT, { env: {}, home: fresh, log: () => {} });
+  assert.deepEqual(readJson(claudeSettingsPath({ env: {}, home: fresh })).hooks.PreToolUse, [want]);
+  assert.equal(claudeSettingsPath({ env: { CLAUDE_CONFIG_DIR: "/cfg" }, home: fresh }), join("/cfg", "settings.json"));
+});
+
+test("setup --claude-code replaces an existing server and adds the guard hook only for user scope", () => {
+  const home = mkdtempSync(join(tmpdir(), "ckcc-"));
+  const calls = [];
+  let exists = true;
+  const run = (args) => {
+    calls.push(args.slice(0, 3).join(" "));
+    if (args[1] === "add" && exists) {
+      exists = false;
+      return { ok: false, error: "MCP server craftkit already exists in user config" };
+    }
+    return { ok: true };
+  };
+  setupClaudeCode(REPO_ROOT, { env: {}, home, log: () => {}, run });
+  assert.deepEqual(calls, ["mcp add craftkit", "mcp remove craftkit", "mcp add craftkit"]);
+  assert.equal(readJson(claudeSettingsPath({ env: {}, home })).hooks.PreToolUse.length, 1);
+
+  const home2 = mkdtempSync(join(tmpdir(), "ckcc2-"));
+  setupClaudeCode(REPO_ROOT, { scope: "project", env: {}, home: home2, log: () => {}, run: () => ({ ok: true }) });
+  assert.equal(existsSync(claudeSettingsPath({ env: {}, home: home2 })), false);
+
+  // No hook when the server could not be registered (no claude command).
+  const home3 = mkdtempSync(join(tmpdir(), "ckcc3-"));
+  setupClaudeCode(REPO_ROOT, { env: {}, home: home3, log: () => {}, run: () => ({ ok: false, error: "the claude command was not found" }) });
+  assert.equal(existsSync(claudeSettingsPath({ env: {}, home: home3 })), false);
+});
+
+test("craft_apps flags several project folders from a non-Claude Code client, and says when no guard hook runs", async () => {
+  const [a, b] = ["ckmr1-", "ckmr2-"].map((x) => mkdtempSync(join(tmpdir(), x)));
+  const c = fakeClient({ answerRoots: () => ({ result: { roots: [{ uri: fileUri(a) }, { uri: fileUri(b) }] } }) });
+  await c.init();
+  c.notify("notifications/initialized");
+  const text = await c.apps();
+  assert.match(text, /Several project folders came from one client \(2\).*craftkit-desktop/);
+  if (/unconfined/.test(text)) assert.match(text, /unconfined \(no guard hook in this client\)/);
+  assert.doesNotMatch(text, /guard hook checks paths/);
+
+  const cc = fakeClient({ clientName: "claude-code", answerRoots: () => ({ result: { roots: [{ uri: fileUri(a) }, { uri: fileUri(b) }] } }) });
+  await cc.init();
+  cc.notify("notifications/initialized");
+  const ccText = await cc.apps();
+  assert.doesNotMatch(ccText, /Several project folders came from one client/);
+  if (/unconfined/.test(ccText)) assert.match(ccText, /unconfined \(guard hook checks paths\)/);
 });
 
 test("zip writer makes a readable archive", () => {

@@ -49,7 +49,7 @@ You need:
 
 ### One command
 
-The installer finds Claude Code and Claude Desktop, sets up whichever you have, and lists the Craft apps it can see. Run it again any time to update.
+The installer finds Claude Code and Claude Desktop (on Windows, the Microsoft Store build too), sets up whichever you have, and lists the Craft apps it can see. Run it again any time to update.
 
 Windows (PowerShell):
 
@@ -81,11 +81,13 @@ Start a new session and run `/craftkit:doctor` to see which apps were found. The
 ```sh
 git clone https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration
 cd ClaudeCraftAppsIntegration
-node bin/craftkit.mjs setup --desktop     # registers the server in claude_desktop_config.json (backed up first)
+node bin/craftkit.mjs setup --desktop     # registers craftkit-desktop in claude_desktop_config.json (backed up first)
 node bin/craftkit.mjs pack-skills         # writes dist/skills/*.zip
 ```
 
-Restart Claude Desktop, then upload the skill zips under Settings › Capabilities › Skills (`craftkit.zip` first). The zips are also attached to every [release](https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration/releases).
+Quit Claude Desktop completely and start it again (on Windows: tray icon › Quit), then upload the skill zips under Settings › Capabilities › Skills (`craftkit.zip` first). The zips are also attached to every [release](https://github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration/releases).
+
+`craftkit-desktop` serves the desktop app's Chat and Cowork and works only in `~/CraftKit`. The desktop app's Code tab does not load the plugin, so if you use it, also run `node bin/craftkit.mjs setup --claude-code`: each Code session then gets its own copy with its own project folder. [How the two fit together](docs/install.md#the-claude-desktop-app-chat-cowork-and-code).
 
 ### Any other MCP client
 
