@@ -76,7 +76,7 @@ Each Craft app's MCP server can be confined to folders: its commands read only i
 
 CraftKit takes the project folder from the first source that offers a safe one:
 
-1. The MCP roots the client reports. When the client declares the `roots` capability, the gateway asks for `roots/list` after `initialize` and asks again whenever the client sends `notifications/roots/list_changed`. Claude Code reports the folder the session was opened in. When a client reports several folders, all the safe ones are granted and the first is the primary folder. The Claude desktop app's own copy of CraftKit receives every open Code session's folder this way, so register CraftKit with Claude Code instead ([install](install.md#claude-desktop-by-hand)).
+1. The MCP roots the client reports. When the client declares the `roots` capability, the gateway asks for `roots/list` after `initialize` and asks again whenever the client sends `notifications/roots/list_changed`. Claude Code reports the folder the session was opened in. When a client reports several folders, all the safe ones are granted and the first is the primary folder. The Claude desktop app's own copy of CraftKit would receive every open Code session's folder this way, so `setup --desktop` registers it as `craftkit-desktop` with `CRAFTKIT_NO_PROJECT_DIR=1` and denies it in Claude Code ([install](install.md#the-claude-desktop-app-chat-cowork-and-code)).
 2. `CRAFTKIT_PROJECT_DIR`, then `CLAUDE_PROJECT_DIR`.
 3. The folder CraftKit was started in. Some clients start MCP servers in a system folder (the Claude desktop app on Windows uses `C:\Windows\System32`), which is always refused.
 
@@ -95,7 +95,7 @@ The apps take folders in different ways, and CraftKit adapts:
 | one folder | PdfCraft, WordCraft, CADCraft | the primary folder only |
 | allowed paths | SolidCraft | the write roots |
 | files folder | MailCraft | the primary folder |
-| none | FilmCraft, GridCraft, LightCraft, Craft Anything | unconfined; CraftKit's guard hook asks before they touch paths outside the granted folders |
+| none | FilmCraft, GridCraft, LightCraft, Craft Anything | unconfined; in Claude Code, CraftKit's guard hook asks before they touch paths outside the granted folders (Claude Desktop's Chat and Cowork run no hooks) |
 
 ## Where things are kept
 
