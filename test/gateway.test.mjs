@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir, platform } from "node:os";
 import { join, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LineReader } from "../lib/jsonrpc.mjs";
 import { discoverAll } from "../lib/discover.mjs";
 
@@ -105,6 +105,37 @@ test("DeckCraft round trip through the gateway", { skip: !installed.has("deckcra
   assert.match(textOf(status), /headless/);
   const stopped = await call("craft_session", { app: "deckcraft", action: "stop" });
   assert.match(textOf(stopped), /stopped/);
+});
+
+test("a gateway started in a system folder takes the project folder from the client's roots", async () => {
+  // How the Claude desktop app on Windows starts MCP servers: cwd C:\Windows\System32, no CLAUDE_PROJECT_DIR.
+  const systemDir = platform() === "win32" ? join(process.env.SystemRoot || "C:\\Windows", "System32") : "/usr/bin";
+  const env = { ...process.env, CRAFTKIT_NO_MEDIA_FOLDERS: "1", CRAFTKIT_WORKSPACE: mkdtempSync(join(tmpdir(), "craftkit-gw-ws-")) };
+  delete env.CRAFTKIT_PROJECT_DIR;
+  delete env.CLAUDE_PROJECT_DIR;
+  const gw = spawn(process.execPath, [join(REPO, "bin", "craftkit.mjs"), "mcp"], { cwd: systemDir, env, stdio: ["pipe", "pipe", "inherit"] });
+  const send = (o) => gw.stdin.write(JSON.stringify(o) + "\n");
+  const waiting = new Map();
+  let rootsAsked = 0;
+  new LineReader(gw.stdout).on("message", (m) => {
+    if (m.method === "roots/list") {
+      rootsAsked++;
+      send({ jsonrpc: "2.0", id: m.id, result: { roots: [{ uri: pathToFileURL(project).href, name: "project" }] } });
+    } else waiting.get(m.id)?.(m);
+  });
+  const ask = (id, method, params) => new Promise((res) => waiting.set(id, res) && send({ jsonrpc: "2.0", id, method, params }));
+  try {
+    await ask(1, "initialize", { protocolVersion: "2025-06-18", capabilities: { roots: { listChanged: true } }, clientInfo: { name: "test", version: "0" } });
+    send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    const r = (await ask(2, "tools/call", { name: "craft_apps", arguments: { versions: false } })).result;
+    const primary = textOf(r).match(/^Primary folder[^:]*: (.*)$/m)[1].trim();
+    assert.equal(resolve(primary).toLowerCase(), resolve(project).toLowerCase());
+    assert.match(textOf(r), /from the client's MCP roots/);
+    assert.equal(rootsAsked, 1);
+  } finally {
+    gw.stdin.end();
+    setTimeout(() => gw.kill(), 1000).unref();
+  }
 });
 
 test("craft_view returns an exported image", { skip: !installed.has("vectorcraft") }, async () => {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The project folder now comes from the MCP roots the client reports. The gateway asks for `roots/list` after `initialize` and again on `notifications/roots/list_changed`, and works the folders out before each tool call, so an app's server starts with the session's folder. `CRAFTKIT_PROJECT_DIR` and `CLAUDE_PROJECT_DIR` come next, and the folder CraftKit was started in is used only when it is not a system folder. Before, a server started in `C:\Windows\System32` with no `CLAUDE_PROJECT_DIR` (as the Claude desktop app does on Windows) always fell back to `~/CraftKit`.
+- An unsafe `CRAFTKIT_PROJECT_DIR` or `CLAUDE_PROJECT_DIR` now falls through to the next source instead of leaving no project folder.
+
+### Added
+- `useClientRoots` in the config and `CRAFTKIT_NO_CLIENT_ROOTS=1` turn the MCP roots source off.
+- `craft_apps` reports where the project folder came from, which MCP client started CraftKit, whether that client reports roots, and app servers still running on folders from before the roots changed.
+- `docs/install.md` explains how the Claude desktop app's own `craftkit` entry takes over in Code sessions, and how to tell from `craft_apps`.
+
 ## 0.2.0 (2026-12-01)
 
 First public release, at github.com/robertocruzesparza-dev/ClaudeCraftAppsIntegration.

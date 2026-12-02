@@ -13,6 +13,7 @@ CraftKit works with no configuration. Everything below is optional.
   "writeRoots": ["D:/Renders"],
   "mediaFolders": true,
   "useProjectDir": true,
+  "useClientRoots": true,
   "installRoots": ["D:/Apps"],
   "author": "Claude",
   "callTimeoutSec": 600,
@@ -31,7 +32,8 @@ CraftKit works with no configuration. Everything below is optional.
 | `workspace` | A shared folder the apps may read and write. Created when missing. Default `~/CraftKit`. |
 | `readRoots` / `writeRoots` | Extra folders. Apps that take several folders get them all; apps that take one folder use the primary folder only (see below). |
 | `mediaFolders` | Also let the apps read `~/Pictures`, `~/Videos` (`~/Movies` on macOS) and `~/Music`. Default `true`. |
-| `useProjectDir` | Grant the folder Claude is working in. Default `true`. |
+| `useProjectDir` | Grant the folder Claude is working in (see [the project folder](#the-project-folder)). Default `true`. |
+| `useClientRoots` | Take that folder from the MCP roots the client reports. Default `true`. Turn it off to pin the folder with `CRAFTKIT_PROJECT_DIR` even when the client reports roots. |
 | `installRoots` | Extra folders to search for Craft apps. |
 | `author` | The name WordCraft gives tracked changes and comments. Default `Claude`. |
 | `callTimeoutSec` | Default time limit for one tool call. Default 600. |
@@ -51,8 +53,9 @@ They win over the file.
 | `CRAFTKIT_CONFIG` | Path of the config file |
 | `CRAFTKIT_WORKSPACE` | The workspace folder |
 | `CRAFTKIT_READ_ROOTS`, `CRAFTKIT_WRITE_ROOTS` | Extra folders, separated by `;` on Windows and `:` elsewhere |
-| `CRAFTKIT_PROJECT_DIR` | The project folder (default: `CLAUDE_PROJECT_DIR`, then the current folder) |
+| `CRAFTKIT_PROJECT_DIR` | The project folder, used when the client reports no usable MCP roots. `CLAUDE_PROJECT_DIR` is next, then the folder CraftKit was started in |
 | `CRAFTKIT_NO_PROJECT_DIR=1` | Never grant the project folder |
+| `CRAFTKIT_NO_CLIENT_ROOTS=1` | Ignore the client's MCP roots |
 | `CRAFTKIT_NO_MEDIA_FOLDERS=1` | Do not grant the media folders |
 | `CRAFTKIT_APPS=photocraft,deckcraft` | Only these apps |
 | `CRAFTKIT_DISABLE=mailcraft` | Leave these apps out |
@@ -65,9 +68,23 @@ They win over the file.
 
 Each Craft app's MCP server can be confined to folders: its commands read only inside read roots and write only inside write roots. CraftKit picks them like this:
 
-- Primary folder: the project folder when it is a real working folder, else the workspace. A project folder is refused when it is a drive or filesystem root, the home folder itself, or inside a system or program folder (Windows, Program Files, `/usr`, `/System`…). `craft_apps` and `craftkit roots` show the result.
-- Write roots: the primary folder, the workspace, and `writeRoots`.
+- Primary folder: the project folder when there is a safe one, else the workspace. A project folder is refused when it is a drive or filesystem root, the home folder itself, or inside a system or program folder (Windows, Program Files, `/usr`, `/System`…). `craft_apps` and `craftkit roots` show the result.
+- Write roots: the primary folder, any other project folders, the workspace, and `writeRoots`.
 - Read roots: the write roots, `readRoots`, and the media folders.
+
+### The project folder
+
+CraftKit takes the project folder from the first source that offers a safe one:
+
+1. The MCP roots the client reports. When the client declares the `roots` capability, the gateway asks for `roots/list` after `initialize` and asks again whenever the client sends `notifications/roots/list_changed`. Claude Code reports the folder the session was opened in. When a client reports several folders, all the safe ones are granted and the first is the primary folder.
+2. `CRAFTKIT_PROJECT_DIR`, then `CLAUDE_PROJECT_DIR`.
+3. The folder CraftKit was started in. Some clients start MCP servers in a system folder (the Claude desktop app on Windows uses `C:\Windows\System32`), which is always refused.
+
+If a source offers only refused folders, CraftKit moves on to the next one, and `craft_apps` notes why each folder was refused. It also names the MCP client and whether that client reports roots.
+
+The folders are worked out before each tool call, so an app's server starts with the folders the client reported, even if the call arrives before the roots do. When the roots change, app servers that are already running keep their old folders until `craft_session {app, action: "restart"}`; `craft_apps` lists them.
+
+### How each app takes folders
 
 The apps take folders in different ways, and CraftKit adapts:
 
