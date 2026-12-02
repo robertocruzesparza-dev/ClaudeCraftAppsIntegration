@@ -56,8 +56,10 @@ test("versions agree and manifests parse", () => {
     assert.equal(market.plugins[0].version, VERSION);
     assert.equal(market.plugins[0].name, plugin.name);
     assert.ok(plugin.repository.endsWith(REPO_SLUG), "plugin.json points at the public repository");
-    const mcp = JSON.parse(readFileSync(join(repo, ".mcp.json"), "utf8"));
-    assert.deepEqual(mcp.mcpServers.craftkit.args.slice(-1), ["mcp"]);
+    // The plugin's server lives in plugin.json. A root .mcp.json would also load as a project server
+    // in any session opened in this repo, where ${CLAUDE_PLUGIN_ROOT} is unset, and hide the user's own one.
+    assert.deepEqual(plugin.mcpServers.craftkit.args, ["${CLAUDE_PLUGIN_ROOT}/bin/craftkit.mjs", "mcp"]);
+    assert.ok(!existsSync(join(repo, ".mcp.json")), "no root .mcp.json");
   }
 });
 
