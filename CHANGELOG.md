@@ -10,7 +10,7 @@
 ### Added
 - `useClientRoots` in the config and `CRAFTKIT_NO_CLIENT_ROOTS=1` turn the MCP roots source off.
 - `craft_apps` reports where the project folder came from, which MCP client started CraftKit, whether that client reports roots, and app servers still running on folders from before the roots changed.
-- `docs/install.md` explains how the Claude desktop app's own `craftkit` entry takes over in Code sessions, and how to tell from `craft_apps`.
+- `docs/install.md` explains that the Claude desktop app's own `craftkit` entry answers in Code sessions with one copy that receives every open session's folder, says to keep CraftKit out of the desktop config when you use the Code tab, and shows how to tell the copies apart in `craft_apps`.
 
 ## 0.2.0 (2026-12-01)
 
